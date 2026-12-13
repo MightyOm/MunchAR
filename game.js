@@ -3,6 +3,7 @@ const videoElement = document.getElementById('webcam-video');
 const canvasElement = document.getElementById('game-canvas');
 const canvasCtx = canvasElement.getContext('2d');
 const scoreDisplay = document.getElementById('score-display');
+const scoreIcon = document.getElementById('score-icon');
 const timeDisplay = document.getElementById('time-display');
 const overlayScreen = document.getElementById('overlay-screen');
 const modalTitle = document.getElementById('modal-title');
@@ -12,13 +13,81 @@ const loadingSpinner = document.getElementById('loading-spinner');
 
 /* Start Menu Elements */
 const startMenu = document.getElementById('start-menu');
+const menuTitleEl = document.getElementById('menu-title');
+const menuSubtitleEl = document.getElementById('menu-subtitle');
 const menuStartBtn = document.getElementById('menu-start-btn');
+const themeChristmasBtn = document.getElementById('theme-christmas-btn');
+const themeClassicBtn = document.getElementById('theme-classic-btn');
 const modeNormalBtn = document.getElementById('mode-normal-btn');
 const modeEndlessBtn = document.getElementById('mode-endless-btn');
 const modeDescEl = document.getElementById('mode-desc');
 const timerStat = document.getElementById('timer-stat');
 const livesStat = document.getElementById('lives-stat');
 const livesDisplay = document.getElementById('lives-display');
+
+/* --- Holiday & Classic Theme Definitions --- */
+const THEMES = {
+    christmas: {
+        id: 'christmas',
+        title: 'MunchAR 🎄',
+        subtitle: 'Open your mouth to catch Christmas treats in AR!',
+        scoreIcon: '🍪',
+        hazardIcon: '🪨',
+        itemLabel: 'treats',
+        hazardLabel: 'lumps of coal',
+        hazardText: 'COAL!',
+        popColor: 'rgba(255, 215, 0, 0.85)',
+        hasSantaHat: true,
+        hasSnow: true,
+        hatUrl: 'images/christmas/santa-hat.png',
+        items: [
+            { key: 'candy-cane', url: 'images/christmas/candy-cane.png' },
+            { key: 'gingerbread', url: 'images/christmas/gingerbread.png' },
+            { key: 'cookie', url: 'images/christmas/cookie.png' },
+            { key: 'pudding', url: 'images/christmas/pudding.png' },
+            { key: 'hot-cocoa', url: 'images/christmas/hot-cocoa.png' }
+        ],
+        hazard: { key: 'coal', url: 'images/christmas/coal.png' },
+        sounds: {
+            eat: 'sounds/christmas/jingle-eat.mp3',
+            bomb: 'sounds/bomb.mp3',
+            end: 'sounds/christmas/hohoho-end.mp3'
+        }
+    },
+    classic: {
+        id: 'classic',
+        title: 'MunchAR',
+        subtitle: 'Open your mouth to eat fruits in AR!',
+        scoreIcon: '🍎',
+        hazardIcon: '💣',
+        itemLabel: 'fruits',
+        hazardLabel: 'bombs',
+        hazardText: 'BOOM!',
+        popColor: 'rgba(46, 213, 115, 0.8)',
+        hasSantaHat: false,
+        hasSnow: false,
+        hatUrl: null,
+        items: [
+            { key: 'apple', url: 'images/apple.png' },
+            { key: 'orange', url: 'images/orange.png' },
+            { key: 'grapes', url: 'images/grapes.png' },
+            { key: 'watermelon', url: 'images/watermelon.png' },
+            { key: 'strawberry', url: 'images/strawberry.png' },
+            { key: 'mango', url: 'images/mango.png' },
+            { key: 'pineapple', url: 'images/pineapple.png' },
+            { key: 'banana', url: 'images/banana.png' }
+        ],
+        hazard: { key: 'bomb', url: 'images/bomb.png' },
+        sounds: {
+            eat: 'sounds/eat.mp3',
+            bomb: 'sounds/bomb.mp3',
+            end: 'sounds/endgame.mp3'
+        }
+    }
+};
+
+let activeThemeKey = 'christmas'; // Christmas is default
+let currentTheme = THEMES[activeThemeKey];
 
 /* --- Game State --- */
 let isPlaying = false;
@@ -37,56 +106,227 @@ let burntFaceEndTime = 0;
 let gameMode = 'normal'; // 'normal' or 'endless'
 let lives = 3;
 
-// Image mapping for falling objects
-const fruitImageUrls = [
-    'images/apple.png',
-    'images/orange.png',
-    'images/grapes.png',
-    'images/watermelon.png',
-    'images/strawberry.png',
-    'images/mango.png',
-    'images/pineapple.png',
-    'images/banana.png'
-];
-const bombImageUrl = 'images/bomb.png';
-
+/* --- Asset Preloading --- */
 const loadedImages = {};
 
-function preloadImages() {
-    fruitImageUrls.forEach(url => {
-        const img = new Image();
-        img.src = url;
-        loadedImages[url] = img;
+function preloadAllThemeImages() {
+    Object.values(THEMES).forEach(theme => {
+        if (theme.hatUrl) {
+            const hatImg = new Image();
+            hatImg.src = theme.hatUrl;
+            loadedImages[theme.hatUrl] = hatImg;
+        }
+        theme.items.forEach(item => {
+            const img = new Image();
+            img.src = item.url;
+            loadedImages[item.url] = img;
+        });
+        const hazardImg = new Image();
+        hazardImg.src = theme.hazard.url;
+        loadedImages[theme.hazard.url] = hazardImg;
     });
-
-    const bombImg = new Image();
-    bombImg.src = bombImageUrl;
-    loadedImages['bomb'] = bombImg;
 }
 
-// Pre-load images
-preloadImages();
+preloadAllThemeImages();
 
-/* --- Audio Assets --- */
-const eatAudio = new Audio('sounds/eat.mp3');
-const bombAudio = new Audio('sounds/bomb.mp3');
-const endgameAudio = new Audio('sounds/endgame.mp3');
+/* --- Audio Assets with Web Audio Fallback --- */
+let audioCtx = null;
 
-function playEatSound() {
-    eatAudio.cloneNode(true).play().catch(e => console.warn("Audio play blocked:", e));
+function playSynthTone(type) {
+    try {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'eat') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(587.33, now); // D5
+            osc.frequency.setValueAtTime(880, now + 0.08); // A5
+            gain.gain.setValueAtTime(0.18, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+            osc.start(now);
+            osc.stop(now + 0.25);
+        } else if (type === 'bomb') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(140, now);
+            osc.frequency.exponentialRampToValueAtTime(42, now + 0.35);
+            gain.gain.setValueAtTime(0.25, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            osc.start(now);
+            osc.stop(now + 0.35);
+        } else if (type === 'end') {
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((freq, idx) => {
+                const o = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                o.type = 'sine';
+                o.frequency.setValueAtTime(freq, now + idx * 0.11);
+                g.gain.setValueAtTime(0.14, now + idx * 0.11);
+                g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.3);
+                o.connect(g);
+                g.connect(audioCtx.destination);
+                o.start(now + idx * 0.11);
+                o.stop(now + idx * 0.11 + 0.3);
+            });
+        }
+    } catch (_) {}
 }
 
-function playBombSound() {
-    bombAudio.cloneNode(true).play().catch(e => console.warn("Audio play blocked:", e));
+function playThemeSound(kind) {
+    const src = currentTheme.sounds[kind];
+    const audio = new Audio(src);
+    audio.play().catch(() => {
+        // Fallback to classic audio if Christmas MP3 isn't added yet, or synth chime
+        const fallbackSrc = THEMES.classic.sounds[kind];
+        if (src !== fallbackSrc) {
+            const fallbackAudio = new Audio(fallbackSrc);
+            fallbackAudio.play().catch(() => playSynthTone(kind));
+        } else {
+            playSynthTone(kind);
+        }
+    });
+}
+
+/* --- Theme Application --- */
+function applyTheme(themeKey) {
+    activeThemeKey = themeKey;
+    currentTheme = THEMES[themeKey];
+    document.body.dataset.theme = themeKey;
+
+    themeChristmasBtn.classList.toggle('active', themeKey === 'christmas');
+    themeClassicBtn.classList.toggle('active', themeKey === 'classic');
+
+    menuTitleEl.textContent = currentTheme.title;
+    menuSubtitleEl.textContent = currentTheme.subtitle;
+    scoreIcon.textContent = currentTheme.scoreIcon;
+    modalTitle.innerText = currentTheme.title;
+
+    updateModeDescription();
+    updateInstructionForMode();
+}
+
+function updateModeDescription() {
+    if (gameMode === 'normal') {
+        modeDescEl.textContent = `60 seconds — eat as many ${currentTheme.itemLabel} as you can!`;
+    } else {
+        modeDescEl.textContent = '3 lives — survive as long as you can!';
+    }
+}
+
+/* --- Snowfall Particle System --- */
+const snowflakes = Array.from({ length: 50 }, () => ({
+    x: Math.random() * 640,
+    y: Math.random() * 480,
+    r: 1.5 + Math.random() * 3,
+    speedY: 1 + Math.random() * 1.8,
+    drift: Math.random() * Math.PI * 2
+}));
+
+function updateAndDrawSnow() {
+    canvasCtx.save();
+    canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    snowflakes.forEach(s => {
+        s.y += s.speedY;
+        s.drift += 0.025;
+        s.x += Math.sin(s.drift) * 0.7;
+
+        if (s.y > canvasElement.height) {
+            s.y = -10;
+            s.x = Math.random() * canvasElement.width;
+        }
+        if (s.x > canvasElement.width) s.x = 0;
+        if (s.x < 0) s.x = canvasElement.width;
+
+        canvasCtx.beginPath();
+        canvasCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        canvasCtx.fill();
+    });
+    canvasCtx.restore();
+}
+
+/* --- AR Santa Hat Renderer --- */
+function drawSantaHat(landmarks) {
+    const forehead = landmarks[10];
+    const chin = landmarks[152];
+    const leftTemple = landmarks[234];
+    const rightTemple = landmarks[454];
+
+    if (!forehead || !chin || !leftTemple || !rightTemple) return;
+
+    const w = canvasElement.width;
+    const h = canvasElement.height;
+
+    const fx = forehead.x * w;
+    const fy = forehead.y * h;
+    const lx = leftTemple.x * w;
+    const ly = leftTemple.y * h;
+    const rx = rightTemple.x * w;
+    const ry = rightTemple.y * h;
+
+    const faceWidth = Math.hypot(rx - lx, ry - ly);
+    const angle = Math.atan2(ry - ly, rx - lx);
+
+    const hatWidth = faceWidth * 1.48;
+    const hatHeight = hatWidth * 0.88;
+
+    canvasCtx.save();
+    canvasCtx.translate(fx, fy);
+    canvasCtx.rotate(angle);
+    canvasCtx.translate(20, 50);
+
+   const hatImg = currentTheme.hatUrl ? loadedImages[currentTheme.hatUrl] : null;
+    if (hatImg && hatImg.complete && hatImg.naturalWidth > 0) {
+        canvasCtx.drawImage(hatImg, -hatWidth / 2, -hatHeight * 0.78, hatWidth, hatHeight);
+    } else {
+        // Procedural Santa Hat
+        // 1. Crimson cone with shading
+        const coneGrad = canvasCtx.createLinearGradient(-hatWidth * 0.4, -hatHeight, hatWidth * 0.4, 0);
+        coneGrad.addColorStop(0, '#ff4d4d');
+        coneGrad.addColorStop(0.55, '#d63031');
+        coneGrad.addColorStop(1, '#991b1b');
+
+        canvasCtx.fillStyle = coneGrad;
+        canvasCtx.beginPath();
+        canvasCtx.moveTo(-hatWidth * 0.43, 0);
+        canvasCtx.quadraticCurveTo(-hatWidth * 0.05, -hatHeight * 1.15, hatWidth * 0.56, -hatHeight * 0.48);
+        canvasCtx.quadraticCurveTo(hatWidth * 0.36, -hatHeight * 0.25, hatWidth * 0.43, 0);
+        canvasCtx.closePath();
+        canvasCtx.fill();
+
+        // 2. Fluffy white pom-pom
+        canvasCtx.fillStyle = '#ffffff';
+        canvasCtx.shadowColor = 'rgba(0, 0, 0, 0.25)';
+        canvasCtx.shadowBlur = 8;
+        canvasCtx.beginPath();
+        canvasCtx.arc(hatWidth * 0.56, -hatHeight * 0.48, hatWidth * 0.12, 0, Math.PI * 2);
+        canvasCtx.fill();
+
+        // 3. White fur brim
+        canvasCtx.fillStyle = '#f8fafc';
+        canvasCtx.beginPath();
+        if (canvasCtx.roundRect) {
+            canvasCtx.roundRect(-hatWidth * 0.48, -hatHeight * 0.13, hatWidth * 0.96, hatHeight * 0.24, 18);
+        } else {
+            canvasCtx.rect(-hatWidth * 0.48, -hatHeight * 0.13, hatWidth * 0.96, hatHeight * 0.24);
+        }
+        canvasCtx.fill();
+    }
+
+    canvasCtx.restore();
 }
 
 /* --- MediaPipe Setup --- */
 let faceMeshReady = false;
 
 const faceMesh = new FaceMesh({
-    locateFile: (file) => {
-        return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
-    }
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
 });
 
 faceMesh.setOptions({
@@ -98,9 +338,6 @@ faceMesh.setOptions({
 
 faceMesh.onResults(onResults);
 
-// ============================================================
-// CAMERA PRELOADING — starts immediately while start menu is open
-// ============================================================
 const camera = new Camera(videoElement, {
     onFrame: async () => {
         await faceMesh.send({ image: videoElement });
@@ -109,74 +346,71 @@ const camera = new Camera(videoElement, {
     height: 480
 });
 
-// Start camera + FaceMesh loading NOW (while start menu is visible)
 camera.start().catch((err) => {
     console.error('Camera start error:', err);
 });
 
 /* --- Start Menu Logic --- */
 function initStartMenu() {
-    // Mode selector toggle
+    themeChristmasBtn.addEventListener('click', () => applyTheme('christmas'));
+    themeClassicBtn.addEventListener('click', () => applyTheme('classic'));
+
     modeNormalBtn.addEventListener('click', () => {
         gameMode = 'normal';
         modeNormalBtn.classList.add('active');
         modeEndlessBtn.classList.remove('active');
-        modeDescEl.textContent = '60 seconds — eat as many fruits as you can!';
+        updateModeDescription();
     });
 
     modeEndlessBtn.addEventListener('click', () => {
         gameMode = 'endless';
         modeEndlessBtn.classList.add('active');
         modeNormalBtn.classList.remove('active');
-        modeDescEl.textContent = '3 lives — survive as long as you can!';
+        updateModeDescription();
     });
 
-    // Start Game button
     menuStartBtn.addEventListener('click', () => {
         startMenu.classList.add('hidden');
 
         if (faceMeshReady) {
-            // FaceMesh already loaded while user was on menu — start immediately
             startGame();
         } else {
-            // Show loading overlay and wait for FaceMesh
             overlayScreen.classList.remove('hidden');
-            modalTitle.innerText = 'MunchAR';
+            modalTitle.innerText = currentTheme.title;
             modalDesc.innerHTML = 'Loading Face Tracking... Please ensure your face is well-lit.';
             loadingSpinner.classList.remove('hidden');
             startBtn.classList.add('hidden');
-            // startBtn click will start game once FaceMesh is ready
         }
     });
 }
 
+applyTheme('christmas');
 initStartMenu();
-
-// Hide the overlay initially (start menu is shown instead)
 overlayScreen.classList.add('hidden');
 
 /* --- Landmark Processing & Drawing --- */
 function onResults(results) {
     if (!faceMeshReady) {
         faceMeshReady = true;
-        // FaceMesh is ready — if we're on the loading overlay, show the play button
         loadingSpinner.classList.add('hidden');
         startBtn.classList.remove('hidden');
         const instructions = document.getElementById('instructions');
         if (instructions) instructions.classList.remove('hidden');
         modalDesc.innerHTML = "Tracking Ready! Ready to play.";
-
-        // Update instruction text for the current mode
         updateInstructionForMode();
     }
 
-    // Canvas coordinate space should match true video dimensions
     if (videoElement.videoWidth && canvasElement.width !== videoElement.videoWidth) {
         canvasElement.width = videoElement.videoWidth;
         canvasElement.height = videoElement.videoHeight;
     }
 
     canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+    // Draw falling snow behind/around AR elements in Christmas theme
+    if (currentTheme.hasSnow) {
+        updateAndDrawSnow();
+    }
 
     if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
         const landmarks = results.multiFaceLandmarks[0];
@@ -195,7 +429,7 @@ function onResults(results) {
         };
 
         const mouthWidthPixels = getDistance(leftMouth, rightMouth) * canvasElement.width;
-        let mouthHitRadius = isMouthOpen ? mouthWidthPixels * 0.6 : mouthWidthPixels * 0.2;
+        const mouthHitRadius = isMouthOpen ? mouthWidthPixels * 0.6 : mouthWidthPixels * 0.2;
 
         mouthBoundingBox = {
             x: mouthCenter.x,
@@ -204,10 +438,14 @@ function onResults(results) {
             isOpen: isMouthOpen
         };
 
+        // Draw AR Santa Hat on the player's head
+        if (currentTheme.hasSantaHat) {
+            drawSantaHat(landmarks);
+        }
+
         if (isPlaying && performance.now() < burntFaceEndTime) {
             drawBurntFace(landmarks);
         }
-
     } else {
         mouthBoundingBox = null;
     }
@@ -235,65 +473,206 @@ function getMouthOpenRatio(upper, lower, left, right) {
     return horizontalD === 0 ? 0 : verticalD / horizontalD;
 }
 
+/* --- Procedural Holiday & Fallback Sprites --- */
+function drawProceduralSprite(key, size) {
+    const r = size * 0.85;
+    if (key === 'coal') {
+        // Lump of coal with glowing ember cracks
+        canvasCtx.fillStyle = '#1e272e';
+        canvasCtx.beginPath();
+        canvasCtx.moveTo(-r * 0.8, -r * 0.2);
+        canvasCtx.lineTo(-r * 0.3, -r * 0.85);
+        canvasCtx.lineTo(r * 0.5, -r * 0.7);
+        canvasCtx.lineTo(r * 0.85, 0);
+        canvasCtx.lineTo(r * 0.45, r * 0.8);
+        canvasCtx.lineTo(-r * 0.5, r * 0.75);
+        canvasCtx.closePath();
+        canvasCtx.fill();
+
+        canvasCtx.strokeStyle = '#ff6b6b';
+        canvasCtx.lineWidth = 3;
+        canvasCtx.beginPath();
+        canvasCtx.moveTo(-r * 0.3, -r * 0.2);
+        canvasCtx.lineTo(r * 0.2, r * 0.15);
+        canvasCtx.lineTo(-r * 0.1, r * 0.45);
+        canvasCtx.stroke();
+    } else if (key === 'candy-cane') {
+        canvasCtx.lineCap = 'round';
+        canvasCtx.lineWidth = r * 0.34;
+        canvasCtx.strokeStyle = '#ffffff';
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, -r * 0.25, r * 0.38, Math.PI, 0);
+        canvasCtx.lineTo(r * 0.38, r * 0.7);
+        canvasCtx.stroke();
+
+        canvasCtx.setLineDash([r * 0.25, r * 0.25]);
+        canvasCtx.strokeStyle = '#e11d48';
+        canvasCtx.stroke();
+        canvasCtx.setLineDash([]);
+    } else if (key === 'gingerbread') {
+        canvasCtx.fillStyle = '#b45309';
+        // Head
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, -r * 0.45, r * 0.32, 0, Math.PI * 2);
+        canvasCtx.fill();
+        // Body & arms
+        canvasCtx.beginPath();
+        canvasCtx.roundRect(-r * 0.65, -r * 0.18, r * 1.3, r * 0.32, 10);
+        canvasCtx.roundRect(-r * 0.32, -r * 0.2, r * 0.64, r * 0.9, 12);
+        canvasCtx.fill();
+        // Icing buttons
+        canvasCtx.fillStyle = '#ffffff';
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, r * 0.1, r * 0.08, 0, Math.PI * 2);
+        canvasCtx.arc(0, r * 0.38, r * 0.08, 0, Math.PI * 2);
+        canvasCtx.fill();
+    } else if (key === 'cookie') {
+        canvasCtx.fillStyle = '#d97706';
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, 0, r * 0.75, 0, Math.PI * 2);
+        canvasCtx.fill();
+        canvasCtx.fillStyle = '#451a03';
+        [[-0.3, -0.25], [0.25, -0.3], [0, 0.05], [-0.25, 0.35], [0.3, 0.28]].forEach(([cx, cy]) => {
+            canvasCtx.beginPath();
+            canvasCtx.arc(r * cx, r * cy, r * 0.11, 0, Math.PI * 2);
+            canvasCtx.fill();
+        });
+    } else if (key === 'pudding') {
+        canvasCtx.fillStyle = '#5c2d16';
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, r * 0.1, r * 0.72, Math.PI, 0);
+        canvasCtx.closePath();
+        canvasCtx.fill();
+        // White icing top + holly berry
+        canvasCtx.fillStyle = '#ffffff';
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, -r * 0.35, r * 0.38, Math.PI, 0);
+        canvasCtx.fill();
+        canvasCtx.fillStyle = '#dc2626';
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, -r * 0.65, r * 0.12, 0, Math.PI * 2);
+        canvasCtx.fill();
+    } else if (key === 'hot-cocoa') {
+        canvasCtx.fillStyle = '#dc2626';
+        canvasCtx.beginPath();
+        canvasCtx.roundRect(-r * 0.55, -r * 0.45, r * 1.1, r * 1.15, 12);
+        canvasCtx.fill();
+        // Marshmallows
+        canvasCtx.fillStyle = '#ffffff';
+        canvasCtx.beginPath();
+        canvasCtx.arc(-r * 0.2, -r * 0.48, r * 0.18, 0, Math.PI * 2);
+        canvasCtx.arc(r * 0.18, -r * 0.48, r * 0.18, 0, Math.PI * 2);
+        canvasCtx.fill();
+    } else {
+        canvasCtx.fillStyle = '#ff4757';
+        canvasCtx.beginPath();
+        canvasCtx.arc(0, 0, size / 2, 0, Math.PI * 2);
+        canvasCtx.fill();
+    }
+}
+
 /* --- Game Engine Logic --- */
+let lastSpawnX = -999;
+let lastLane = -1;
+let lastItemKey = null;
+let itemBag = [];
+
+function getNextThemeItem() {
+    if (itemBag.length === 0) {
+        itemBag = [...currentTheme.items];
+        for (let i = itemBag.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [itemBag[i], itemBag[j]] = [itemBag[j], itemBag[i]];
+        }
+        if (itemBag.length > 1 && itemBag[itemBag.length - 1].key === lastItemKey) {
+            [itemBag[0], itemBag[itemBag.length - 1]] = [itemBag[itemBag.length - 1], itemBag[0]];
+        }
+    }
+    const nextItem = itemBag.pop();
+    lastItemKey = nextItem.key;
+    return nextItem;
+}
+
+function getSpreadSpawnX() {
+    const padding = canvasElement.width * 0.1;
+    const usableWidth = canvasElement.width - padding * 2;
+    const laneCount = 5;
+    const laneWidth = usableWidth / laneCount;
+
+    let lane = Math.floor(Math.random() * laneCount);
+    if (lane === lastLane) {
+        lane = (lane + 1 + Math.floor(Math.random() * (laneCount - 1))) % laneCount;
+    }
+    lastLane = lane;
+
+    let spawnX = padding + lane * laneWidth + Math.random() * laneWidth;
+
+    if (Math.abs(spawnX - lastSpawnX) < 110) {
+        spawnX = lastSpawnX < canvasElement.width / 2
+            ? Math.min(canvasElement.width - padding, lastSpawnX + 130 + Math.random() * 80)
+            : Math.max(padding, lastSpawnX - 130 - Math.random() * 80);
+    }
+
+    lastSpawnX = spawnX;
+    return spawnX;
+}
+
 function spawnFruit() {
     if (!isPlaying) return;
 
-    const padding = canvasElement.width * 0.1;
-    const spawnX = padding + Math.random() * (canvasElement.width - padding * 2);
-
+    const spawnX = getSpreadSpawnX();
     const isBomb = Math.random() < 0.2;
-    const type = isBomb ? 'bomb' : fruitImageUrls[Math.floor(Math.random() * fruitImageUrls.length)];
+    const chosenObj = isBomb ? currentTheme.hazard : getNextThemeItem();
 
     let minSpeed = 3;
-    let speedVar = 5;
+    let speedVar = 4;
 
     if (gameMode === 'normal') {
-        // Speed up in last 20 seconds
         if (timeLeft <= 20) {
-            minSpeed = 7;
-            speedVar = 8;
+            minSpeed = 6.5;
+            speedVar = 5.5;
         }
     } else {
-        // Endless: speed up every 20 fruits
         const speedLevel = Math.floor(score / 20);
         minSpeed = 3 + speedLevel * 1.5;
-        speedVar = 5 + speedLevel;
+        speedVar = 4 + speedLevel;
     }
 
     fruits.push({
         id: Math.random().toString(),
-        type: type,
+        key: chosenObj.key,
+        url: chosenObj.url,
         isBomb: isBomb,
         x: spawnX,
-        y: -50,
+        y: -60 - Math.random() * 50,
         speed: minSpeed + Math.random() * speedVar,
-        size: 50 + Math.random() * 20,
+        size: 50,
         rotation: Math.random() * Math.PI * 2,
-        rotationSpeed: (Math.random() - 0.5) * 0.2,
+        rotationSpeed: (Math.random() - 0.5) * 0.16,
         dead: false
     });
+
+    spawnTimer = setTimeout(spawnFruit, 850 + Math.random() * 450);
 }
 
 function updateAndDrawFruits() {
     for (let i = fruits.length - 1; i >= 0; i--) {
-        let f = fruits[i];
+        const f = fruits[i];
 
         f.y += f.speed;
         f.rotation += f.rotationSpeed;
 
-        let imgToDraw = loadedImages[f.type];
-        if (imgToDraw && imgToDraw.complete) {
-            canvasCtx.save();
-            canvasCtx.translate(f.x, f.y);
-            canvasCtx.rotate(f.rotation);
+        const imgToDraw = loadedImages[f.url];
+        canvasCtx.save();
+        canvasCtx.translate(f.x, f.y);
+        canvasCtx.rotate(f.rotation);
 
-            const imgWidth = imgToDraw.width || 1;
-            const imgHeight = imgToDraw.height || 1;
-            const aspect = imgWidth / imgHeight;
-
+        if (imgToDraw && imgToDraw.complete && imgToDraw.naturalWidth > 0) {
+            if (activeThemeKey === 'christmas') {
+                canvasCtx.drawImage(imgToDraw, -50, -50, 100, 100);
+            } else{
+	    const aspect = imgToDraw.width / imgToDraw.height;
             const maxDim = f.size * 2;
-
             let drawWidth = maxDim;
             let drawHeight = maxDim;
 
@@ -302,37 +681,30 @@ function updateAndDrawFruits() {
             } else {
                 drawWidth = drawHeight * aspect;
             }
-
             canvasCtx.drawImage(imgToDraw, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
-
-            canvasCtx.restore();
+            }
         } else {
-            // Fallback while texture loads
-            canvasCtx.fillStyle = f.isBomb ? '#333' : '#ff4757';
-            canvasCtx.beginPath();
-            canvasCtx.arc(f.x, f.y, f.size / 2, 0, Math.PI * 2);
-            canvasCtx.fill();
+            drawProceduralSprite(f.key, f.size);
         }
+        canvasCtx.restore();
 
         // Check collisions against Mouth
         if (mouthBoundingBox && mouthBoundingBox.isOpen && !f.dead) {
-            const dist = Math.sqrt(Math.pow(f.x - mouthBoundingBox.x, 2) + Math.pow(f.y - mouthBoundingBox.y, 2));
+            const dist = Math.hypot(f.x - mouthBoundingBox.x, f.y - mouthBoundingBox.y);
 
             if (dist < mouthBoundingBox.radius + (f.size / 2)) {
                 f.dead = true;
 
                 if (f.isBomb) {
                     if (gameMode === 'normal') {
-                        // Normal mode: deduct 5 seconds
                         timeLeft = Math.max(0, timeLeft - 5);
                         timeDisplay.innerText = timeLeft;
                     } else {
-                        // Endless mode: lose a life
                         lives--;
                         updateLivesDisplay();
                     }
 
-                    playBombSound();
+                    playThemeSound('bomb');
                     smokeEffectEndTime = performance.now() + 2000;
                     boomEffectEndTime = performance.now() + 1000;
                     burntFaceEndTime = performance.now() + 2000;
@@ -346,13 +718,12 @@ function updateAndDrawFruits() {
                 } else {
                     score++;
                     scoreDisplay.innerText = score;
-                    playEatSound();
+                    playThemeSound('eat');
                     drawPopEffect(f.x, f.y);
                 }
             }
         }
 
-        // Clean up
         if (f.y > canvasElement.height + 100 || f.dead) {
             fruits.splice(i, 1);
         }
@@ -362,11 +733,11 @@ function updateAndDrawFruits() {
 function drawPopEffect(x, y) {
     canvasCtx.beginPath();
     canvasCtx.arc(x, y, 40, 0, 2 * Math.PI);
-    canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+    canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.45)';
     canvasCtx.fill();
     canvasCtx.beginPath();
     canvasCtx.arc(x, y, 60, 0, 2 * Math.PI);
-    canvasCtx.strokeStyle = 'rgba(46, 213, 115, 0.8)';
+    canvasCtx.strokeStyle = currentTheme.popColor;
     canvasCtx.lineWidth = 4;
     canvasCtx.stroke();
     canvasCtx.globalAlpha = 1.0;
@@ -388,15 +759,14 @@ function createWindySmoke() {
 }
 
 function drawBurntFace(landmarks) {
-    // Comedic layout: wide blast around the mouth/nose, raccoon eyes
     const sootSpots = [
-        { index: 2, size: 70 },    // Tip of Nose (larger spread)
-        { index: 205, size: 55 },  // Left cheek inner
-        { index: 425, size: 55 },  // Right cheek inner
-        { index: 152, size: 60 },  // Chin
-        { index: 33, size: 45 },   // Left eye surround
-        { index: 263, size: 45 },  // Right eye surround
-        { index: 10, size: 60 }    // Forehead spike
+        { index: 2, size: 70 },
+        { index: 205, size: 55 },
+        { index: 425, size: 55 },
+        { index: 152, size: 60 },
+        { index: 33, size: 45 },
+        { index: 263, size: 45 },
+        { index: 10, size: 60 }
     ];
 
     canvasCtx.save();
@@ -410,7 +780,6 @@ function drawBurntFace(landmarks) {
         const cy = lm.y * canvasElement.height;
 
         const grad = canvasCtx.createRadialGradient(cx, cy, 0, cx, cy, spot.size);
-        // Fade from dark charcoal black to transparent - lighter opacity for a more natural dusty look
         grad.addColorStop(0, 'rgba(10, 10, 15, 0.7)');
         grad.addColorStop(0.4, 'rgba(20, 20, 25, 0.5)');
         grad.addColorStop(0.7, 'rgba(30, 30, 30, 0.2)');
@@ -422,10 +791,8 @@ function drawBurntFace(landmarks) {
         canvasCtx.fill();
     });
 
-    // Switch to normal composite operation for drawing smoke
     canvasCtx.globalCompositeOperation = 'source-over';
 
-    // Funny procedural smoke coming out of the mouth
     const upperLip = landmarks[13];
     const lowerLip = landmarks[14];
     if (upperLip && lowerLip) {
@@ -434,7 +801,7 @@ function drawBurntFace(landmarks) {
 
         const t = performance.now();
         for (let i = 0; i < 8; i++) {
-            let phase = ((t * 0.001) + (i * 0.125)) % 1.0;
+            const phase = ((t * 0.001) + (i * 0.125)) % 1.0;
             const sy = my - (phase * 200);
             const sx = mx + Math.sin(phase * Math.PI * 6 + i) * 30;
             const sSize = 10 + phase * 40;
@@ -451,15 +818,14 @@ function drawBurntFace(landmarks) {
 }
 
 function drawBoomEffect() {
-    let timeRemaining = boomEffectEndTime - performance.now();
+    const timeRemaining = boomEffectEndTime - performance.now();
     if (timeRemaining <= 0) return;
 
-    let progress = 1 - (timeRemaining / 1000);
-    let scale = 0.5 + Math.sin(progress * Math.PI) * 1.5;
+    const progress = 1 - (timeRemaining / 1000);
+    const scale = 0.5 + Math.sin(progress * Math.PI) * 1.5;
 
     canvasCtx.save();
     canvasCtx.translate(canvasElement.width / 2, canvasElement.height / 2);
-    // Reverse the horizontal scale to counteract the CSS transform scaleX(-1) so text renders forward
     canvasCtx.scale(-scale, scale);
     canvasCtx.rotate((Math.random() - 0.5) * 0.15);
 
@@ -467,7 +833,7 @@ function drawBoomEffect() {
     canvasCtx.textAlign = "center";
     canvasCtx.textBaseline = "middle";
 
-    let grad = canvasCtx.createLinearGradient(0, -60, 0, 60);
+    const grad = canvasCtx.createLinearGradient(0, -60, 0, 60);
     grad.addColorStop(0, "#ffeb3b");
     grad.addColorStop(0.5, "#ff9800");
     grad.addColorStop(1, "#f44336");
@@ -476,16 +842,15 @@ function drawBoomEffect() {
     canvasCtx.strokeStyle = "rgba(0,0,0,0.8)";
     canvasCtx.lineWidth = 10;
 
-    canvasCtx.strokeText("BOOM!", 0, 0);
-    canvasCtx.fillText("BOOM!", 0, 0);
+    canvasCtx.strokeText(currentTheme.hazardText, 0, 0);
+    canvasCtx.fillText(currentTheme.hazardText, 0, 0);
 
     canvasCtx.restore();
 }
 
 function updateAndDrawWindySmoke() {
     for (let i = smokeParticles.length - 1; i >= 0; i--) {
-        let p = smokeParticles[i];
-
+        const p = smokeParticles[i];
         p.x += p.vx;
         p.y += p.vy;
         p.life -= p.decay;
@@ -499,19 +864,14 @@ function updateAndDrawWindySmoke() {
             smokeParticles.splice(i, 1);
         }
     }
-
     canvasCtx.globalAlpha = 1.0;
 }
 
-/* --- Lives Display --- */
+/* --- Lives & Instructions Display --- */
 function updateLivesDisplay() {
     const hearts = livesDisplay.querySelectorAll('.heart');
     hearts.forEach((heart, index) => {
-        if (index >= lives) {
-            heart.classList.add('lost');
-        } else {
-            heart.classList.remove('lost');
-        }
+        heart.classList.toggle('lost', index >= lives);
     });
 }
 
@@ -521,14 +881,25 @@ function resetLivesDisplay() {
 }
 
 function updateInstructionForMode() {
+    const instEat = document.getElementById('inst-eat');
+    const instHazard = document.getElementById('inst-hazard');
     const detail = document.getElementById('instruction-mode-detail');
+
+    if (instEat) {
+        instEat.querySelector('.icon').textContent = currentTheme.scoreIcon;
+        instEat.querySelector('span:last-child').textContent = `Tilt your head and open your mouth to eat ${currentTheme.itemLabel}!`;
+    }
+    if (instHazard) {
+        instHazard.querySelector('.icon').textContent = currentTheme.hazardIcon;
+        instHazard.querySelector('span:last-child').textContent = `Avoid ${currentTheme.hazardLabel}! They cost you time or lives.`;
+    }
     if (!detail) return;
     if (gameMode === 'normal') {
         detail.querySelector('.icon').textContent = '⏱️';
-        detail.querySelector('span:last-child').textContent = 'You have 1 minute. Eat as many fruits as possible!';
+        detail.querySelector('span:last-child').textContent = `You have 1 minute. Eat as many ${currentTheme.itemLabel} as possible!`;
     } else {
         detail.querySelector('.icon').textContent = '❤️';
-        detail.querySelector('span:last-child').textContent = '3 lives — bombs cost 1 life. Survive as long as you can!';
+        detail.querySelector('span:last-child').textContent = `3 lives — ${currentTheme.hazardLabel} cost 1 life. Survive as long as you can!`;
     }
 }
 
@@ -558,23 +929,19 @@ function startGame() {
 
     overlayScreen.classList.add('hidden');
     startMenu.classList.add('hidden');
-
-    // Silent play to fulfill Chrome's audio policy
-    eatAudio.play().then(() => {
-        eatAudio.pause();
-        eatAudio.currentTime = 0;
-    }).catch(() => {});
-    bombAudio.play().then(() => {
-        bombAudio.pause();
-        bombAudio.currentTime = 0;
-    }).catch(() => {});
-    endgameAudio.play().then(() => {
-        endgameAudio.pause();
-        endgameAudio.currentTime = 0;
-    }).catch(() => {});
-
-    clearInterval(gameTimer);
-    clearInterval(spawnTimer);
+    
+    if (gameTimer) {
+        clearInterval(gameTimer);
+        gameTimer = null;
+    }
+    if (spawnTimer) {
+        clearTimeout(spawnTimer);
+        spawnTimer = null;
+    }
+    lastSpawnX = -999;
+    lastLane = -1;
+    lastItemKey = null;
+    itemBag = [];
 
     if (gameMode === 'normal') {
         gameTimer = setInterval(() => {
@@ -585,9 +952,8 @@ function startGame() {
             }
         }, 1000);
     }
-    // Endless mode has no timer — game ends only when lives reach 0
 
-    spawnTimer = setInterval(spawnFruit, 1000);
+    spawnFruit();
 }
 
 function endGame() {
@@ -595,12 +961,12 @@ function endGame() {
     clearInterval(gameTimer);
     clearInterval(spawnTimer);
 
-    modalTitle.innerText = "Game Over!";
+    modalTitle.innerText = activeThemeKey === 'christmas' ? "Merry Munchmas! 🎄" : "Game Over!";
 
     if (gameMode === 'normal') {
-        modalDesc.innerHTML = `You consumed <br><strong style="font-size:2rem; color: #ff9f43;">${score}</strong> fruits!`;
+        modalDesc.innerHTML = `You consumed <br><strong class="final-score">${score}</strong> ${currentTheme.itemLabel}!`;
     } else {
-        modalDesc.innerHTML = `You survived and ate <br><strong style="font-size:2rem; color: #ff9f43;">${score}</strong> fruits!`;
+        modalDesc.innerHTML = `You survived and ate <br><strong class="final-score">${score}</strong> ${currentTheme.itemLabel}!`;
     }
 
     const instructions = document.getElementById('instructions');
@@ -609,15 +975,12 @@ function endGame() {
     overlayScreen.classList.remove('hidden');
 
     setTimeout(() => {
-        endgameAudio.currentTime = 0;
-        endgameAudio.play().catch(e => console.warn("Audio play blocked:", e));
-    }, 1000);
+        playThemeSound('end');
+    }, 800);
 }
 
-// "PLAY NOW" / "PLAY AGAIN" button handler
 startBtn.addEventListener('click', () => {
     if (startBtn.innerText === 'PLAY AGAIN!') {
-        // Return to start menu so player can switch modes
         overlayScreen.classList.add('hidden');
         startMenu.classList.remove('hidden');
     } else {

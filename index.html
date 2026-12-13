@@ -4,33 +4,42 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>MunchAR</title>
+    <title>MunchAR — Holiday Edition</title>
 
-    <!-- Link to external CSS -->
     <link rel="stylesheet" href="style.css">
 
     <!-- MediaPipe Face Mesh Dependencies -->
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"
-        crossorigin="anonymous"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
-        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
 </head>
 
-<body>
+<body data-theme="christmas">
     <!-- ==================== START MENU ==================== -->
     <div id="start-menu">
         <div class="menu-content">
-            <h1 class="menu-title">MunchAR</h1>
-            <p class="menu-subtitle">Open your mouth to eat fruits in AR!</p>
+            <h1 class="menu-title" id="menu-title">MunchAR 🎄</h1>
+            <p class="menu-subtitle" id="menu-subtitle">Open your mouth to catch Christmas treats in AR!</p>
+
+            <!-- Theme Selector -->
+            <div class="selector-group">
+                <span class="selector-label">Theme</span>
+                <div class="theme-selector">
+                    <button class="theme-btn active" data-theme="christmas" id="theme-christmas-btn">🎅 Christmas</button>
+                    <button class="theme-btn" data-theme="classic" id="theme-classic-btn">🍎 Classic</button>
+                </div>
+            </div>
 
             <!-- Mode Selector -->
-            <div class="mode-selector">
-                <button class="mode-btn active" data-mode="normal" id="mode-normal-btn">🕐 Normal</button>
-                <button class="mode-btn" data-mode="endless" id="mode-endless-btn">💀 Endless</button>
+            <div class="selector-group">
+                <span class="selector-label">Game Mode</span>
+                <div class="mode-selector">
+                    <button class="mode-btn active" data-mode="normal" id="mode-normal-btn">🕐 Normal</button>
+                    <button class="mode-btn" data-mode="endless" id="mode-endless-btn">💀 Endless</button>
+                </div>
             </div>
-            <p class="mode-desc" id="mode-desc">60 seconds — eat as many fruits as you can!</p>
+            <p class="mode-desc" id="mode-desc">60 seconds — eat as many treats as you can!</p>
 
             <button class="btn btn-glow" id="menu-start-btn">🎮 START GAME</button>
         </div>
@@ -41,14 +50,14 @@
         <!-- Native Webcam Feed as Background -->
         <video id="webcam-video" autoplay playsinline></video>
 
-        <!-- Canvas for rendering fruits and tracking debug -->
+        <!-- Canvas for rendering AR hat, snow, treats, and tracking -->
         <canvas id="game-canvas"></canvas>
 
         <!-- 2D UI Layer -->
         <div id="ui-layer">
             <header class="glass-panel">
                 <div class="stat-box">
-                    <span class="stat-icon">🍎</span>
+                    <span class="stat-icon" id="score-icon">🍪</span>
                     <span id="score-display">0</span>
                 </div>
                 <div class="stat-box" id="timer-stat">
@@ -68,19 +77,19 @@
         <!-- UI Overlay (Loading / Game Over) -->
         <div id="overlay-screen">
             <div class="glass-panel modal">
-                <h1 id="modal-title">AR Fruit Eater</h1>
+                <h1 id="modal-title">MunchAR 🎄</h1>
                 <div id="instructions" class="hidden">
-                    <div class="instruction-item">
-                        <span class="icon">🍎</span>
-                        <span>Tilt your head and open your mouth to eat fruits!</span>
+                    <div class="instruction-item" id="inst-eat">
+                        <span class="icon">🍪</span>
+                        <span>Tilt your head and open your mouth to eat treats!</span>
                     </div>
-                    <div class="instruction-item">
-                        <span class="icon">💣</span>
-                        <span>Avoid bombs! They cost you time or lives.</span>
+                    <div class="instruction-item" id="inst-hazard">
+                        <span class="icon">🪨</span>
+                        <span>Avoid lumps of coal! They cost you time or lives.</span>
                     </div>
                     <div class="instruction-item" id="instruction-mode-detail">
                         <span class="icon">⏱️</span>
-                        <span>You have 1 minute. Eat as many fruits as possible!</span>
+                        <span>You have 1 minute. Eat as many treats as possible!</span>
                     </div>
                 </div>
                 <p id="modal-desc">Loading Face Tracking... Please ensure your face is well-lit.</p>
@@ -90,7 +99,6 @@
         </div>
     </div>
 
-    <!-- Link to external game logic JS -->
     <script src="game.js"></script>
 </body>
 
